@@ -148,6 +148,40 @@ def native_tv_is_active(
     return src not in excluded
 
 
+def tracked_input_is_active(
+    *,
+    tv_state: str | None,
+    source: str | None,
+    excluded_sources: "list[str] | frozenset[str] | tuple[str, ...] | None",
+) -> bool:
+    """v0.24.0 — is the TV showing a *tracked device's* input right now?
+
+    The mirror image of `native_tv_is_active`: the display is on AND the source
+    IS one of `excluded_sources` (the inputs that belong to the Apple TV / the
+    Xbox). The resolver books this as TV_INPUT_BUNDLE_ID when no tracked device
+    claims the room itself.
+
+    Why it exists (live 2026-10-11): the TV sat on HDMI1 (the Apple TV) from
+    08:29 to 11:47 while pyatv reported `idle` with no app_id the whole time.
+    Apple TV games publish no now-playing info, so "idle, no app" — which the
+    resolver reads as the home screen — was 3h18m of play, and none of it was
+    booked. The TV's input is the only signal that cannot be fooled by a silent
+    app, so it is authoritative here: the Apple TV entity's own state is
+    deliberately NOT consulted (pyatv reloads flicker it through
+    unavailable/unknown, which must not close the session).
+
+    Same normalisation as `native_tv_is_active` (casefold + strip); a missing
+    source fails closed (False) — we do not guess which input is showing.
+    """
+    if tv_state != "on":
+        return False
+    if not source:
+        return False
+    src = str(source).strip().casefold()
+    excluded = {str(s).strip().casefold() for s in (excluded_sources or ())}
+    return src in excluded
+
+
 def excluded_sources_match_source_list(
     excluded: "list[str] | frozenset[str] | tuple[str, ...] | None",
     source_list: "list[str] | frozenset[str] | tuple[str, ...] | None",
@@ -261,6 +295,15 @@ _TV_DEFINITELY_OFF_STATES: frozenset[str] = frozenset({"off", "standby"})
 STALE_RUNAWAY_CEILING_S: int = 150 * 60
 
 
+# v0.24.0 — a TV "off" younger than this is NOT treated as definitive. The
+# Samsung integration reports `off` for ~11 s roughly every 20 min while the
+# set is plainly on (observed live 2026-10-10, 19:40-23:20: eleven blips).
+# Each blip that landed on a push-quiet Apple TV closed the open event back at
+# pyatv's last push, dropping 18-20 min a time, and the stale gate then refused
+# to reopen until the next push. Real power-offs last far longer than this.
+TV_OFF_DEBOUNCE_S: int = 60
+
+
 def decide_stale_action(
     *,
     apple_tv_state: str | None,
@@ -270,6 +313,7 @@ def decide_stale_action(
     open_event_age_s: float | None,
     tv_entity_configured: bool,
     tv_state: str | None,
+    tv_state_age_s: float | None = None,
 ) -> StaleAction:
     """Decide what `_check_for_stale_session` should do for this tick.
 
@@ -295,7 +339,10 @@ def decide_stale_action(
          and let the runaway ceiling in rule 5 bound the worst case. Was
          CLOSE_AT_LAST_UPDATED, which under-counted real playback.)
       7. `tv_state` in `_TV_DEFINITELY_OFF_STATES`         -> CLOSE_AT_LAST_UPDATED
-         (definitively off — overnight-Disney case)
+         (definitively off — overnight-Disney case). v0.24.0: only once the
+         TV has been off for `TV_OFF_DEBOUNCE_S`; a younger "off"
+         (`tv_state_age_s` below it) is a blip -> KEEP_OPEN. An unknown age
+         (None) keeps the pre-v0.24.0 behaviour and closes.
       8. otherwise (Samsung `on`/`unknown`/`unavailable`/...) -> KEEP_OPEN
          (device may be live; bias to "under-count is the worse failure")
 
@@ -332,6 +379,8 @@ def decide_stale_action(
         # enforcement tool than a bounded, disputable over-count.
         return StaleAction.KEEP_OPEN
     if tv_state in _TV_DEFINITELY_OFF_STATES:
+        if tv_state_age_s is not None and tv_state_age_s < TV_OFF_DEBOUNCE_S:
+            return StaleAction.KEEP_OPEN  # v0.24.0 — a blip, not a power-off
         return StaleAction.CLOSE_AT_LAST_UPDATED
     return StaleAction.KEEP_OPEN
 

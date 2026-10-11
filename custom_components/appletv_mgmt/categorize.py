@@ -62,6 +62,14 @@ XBOX_CONSOLE_BUNDLE_ID = "xbox.console"
 # extensions) picks it up automatically.
 NATIVE_TV_BUNDLE_ID = "tv.native"
 
+# v0.24.0 — synthetic bundle_id for "the TV is showing a tracked device's
+# input, but that device names no app". Apple TV games publish no now-playing
+# info, so pyatv reports `idle` with no app_id for the whole session; a
+# console whose presence signal fails looks the same. The TV's input is then
+# the only evidence the room is in use, and it is booked here rather than
+# dropped. Routed to GROUP_OTHER — we do not know what it is.
+TV_INPUT_BUNDLE_ID = "tv.input"
+
 
 # Sourced from the Apple TV app catalog. Edit by hand; takes precedence over
 # the iTunes lookup. Lowercase comparison via `_norm()`.
@@ -104,6 +112,9 @@ CURATED: dict[str, str] = {
     # minute the TV is on with a non-tracked source is bucketed against this
     # synthetic bundle_id → the linear_tv group.
     NATIVE_TV_BUNDLE_ID:                       GROUP_LINEAR_TV,
+    # v0.24.0 — TV on a tracked device's input with no app reported (an
+    # Apple TV game, or a console whose presence signal failed).
+    TV_INPUT_BUNDLE_ID:                        GROUP_OTHER,
     # ----- Music / other -----
     "com.apple.TVMusic":                       GROUP_OTHER,
     "com.spotify.client":                      GROUP_OTHER,

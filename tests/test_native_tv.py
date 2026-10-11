@@ -370,13 +370,19 @@ def test_resolve_no_native_when_source_missing():
 
 
 def test_resolve_no_native_when_source_excluded():
+    """An excluded (tracked-device) input is never native TV. Since v0.24.0 it
+    is not idle either: nothing claimed the room while the TV shows the Apple
+    TV's input, so it books as tv.input (pre-v0.24.0 this returned
+    (None, False) — the 2026-10-11 leak)."""
     p = _make_native_profile()
     states = {
         APPLE_TV: _state("off"),
         SAMSUNG: _state("on", attrs={"source": "HDMI1"}),  # Apple TV input
     }
     c = _Coord(p, states=states)
-    assert c._resolve_room_activity(NOW) == (None, False)
+    eff, sec = c._resolve_room_activity(NOW)
+    assert eff != NATIVE_TV_BUNDLE_ID
+    assert (eff, sec) == (cat_mod.TV_INPUT_BUNDLE_ID, True)
 
 
 def test_resolve_no_native_when_feature_off():

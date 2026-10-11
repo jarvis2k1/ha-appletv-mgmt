@@ -777,6 +777,30 @@ class EnforcementController:
                     tv_eid, label="Native TV (watchdog)"
                 )
 
+            # Job 5 (v0.24.0): tracked-input anti-defeat. While ENFORCING, the
+            # TV is back on and showing the Apple TV's (or the console's) input.
+            # The pyatv watchdog below only retries while the Apple TV reports
+            # playing/paused/buffering — an Apple TV game reports `idle`, so a
+            # kid who powered everything back on after enforcement could keep
+            # playing with nothing re-killing it. Turn the TV target off again.
+            # Only when a TV shutdown target is configured (the parent opted into
+            # TV kills); without one we do not invent a new kill path.
+            if self._tracked_input_active():
+                input_tv_target = getattr(self._profile, "tv_shutdown_target", None) or (
+                    self._profile.tv_entity_id
+                    if getattr(self._profile, "tv_shutdown_enabled", False)
+                    else None
+                )
+                if input_tv_target:
+                    _LOGGER.debug(
+                        "v0.24.0 tracked-input watchdog — TV %s back on a tracked "
+                        "input under ENFORCING; re-asserting off",
+                        input_tv_target,
+                    )
+                    await self._call_turn_off_with_verify(
+                        input_tv_target, label="TV (input watchdog)"
+                    )
+
             # v0.19.0 — pyatv-specific. Xbox profiles have no pyatv path
             # to retry, and apple_tv_entity_id is a device_tracker rather
             # than a media_player — calling media_player.turn_off on it
@@ -1208,6 +1232,25 @@ class EnforcementController:
             tv_configured=True,
             tv_state=tv_state,
             source=source,
+            excluded_sources=getattr(
+                self._profile, "native_tv_excluded_sources", None
+            ),
+        )
+
+    def _tracked_input_active(self) -> bool:
+        """v0.24.0 — is the TV on and showing a TRACKED device's input (one of
+        `native_tv_excluded_sources`)? Live-state mirror of the coordinator's
+        tv.input claimant, for the reassert anti-defeat watchdog (Job 5)."""
+        from .media_attribution import tracked_input_is_active
+        if not getattr(self._profile, "track_native_tv", False):
+            return False
+        tv_eid = (getattr(self._profile, "tv_entity_id", None) or "").strip()
+        if not tv_eid:
+            return False
+        st = self._hass.states.get(tv_eid)
+        return tracked_input_is_active(
+            tv_state=st.state if st is not None else None,
+            source=st.attributes.get("source") if st is not None else None,
             excluded_sources=getattr(
                 self._profile, "native_tv_excluded_sources", None
             ),

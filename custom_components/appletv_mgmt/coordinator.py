@@ -31,6 +31,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from .categorize import (
     GROUP_OTHER,
     NATIVE_TV_BUNDLE_ID,
+    TV_INPUT_BUNDLE_ID,
     XBOX_CONSOLE_BUNDLE_ID,
     categorize,
     group_from_curated,
@@ -67,6 +68,7 @@ from .media_attribution import (
     excluded_sources_match_source_list,
     native_tv_is_active,
     resolve_effective_bundle_id,
+    tracked_input_is_active,
 )
 from .storage import GroupSegment
 from .schedule import (
@@ -85,6 +87,11 @@ _LOGGER = logging.getLogger(__name__)
 # Re-exported here for backward compat — the canonical source is now
 # `media_attribution.UNKNOWN_APP_BUNDLE_ID`.
 from .media_attribution import UNKNOWN_APP_BUNDLE_ID  # noqa: E402
+
+# v0.24.0 — bundles whose events are driven by the TV entity, not by pyatv:
+# they never stitch and are exempt from the Apple-TV staleness machinery
+# (bounded by the runaway ceiling at `now` instead).
+_TV_OWNED_BUNDLES = frozenset({NATIVE_TV_BUNDLE_ID, TV_INPUT_BUNDLE_ID})
 
 
 class AppleTVMgmtCoordinator(DataUpdateCoordinator[dict]):
@@ -393,6 +400,21 @@ class AppleTVMgmtCoordinator(DataUpdateCoordinator[dict]):
             tv_st = self.hass.states.get(native_tv_eid)
             tv_state = tv_st.state if tv_st is not None else None
             source = tv_st.attributes.get("source") if tv_st is not None else None
+            # v0.24.0 — the TV shows a TRACKED device's input, yet neither the
+            # Apple TV (above, incl. idle-grace) nor a secondary claimed the
+            # room. That is an Apple TV game (pyatv: idle, no app_id) or a
+            # console whose presence signal failed — the room IS in use. Book
+            # it instead of dropping it (live 2026-10-11: 3h18m on HDMI1 went
+            # unrecorded). `from_secondary=True`: the TV entity is the
+            # authority, so the pyatv staleness gate must not veto the open.
+            if tracked_input_is_active(
+                tv_state=tv_state,
+                source=source,
+                excluded_sources=getattr(
+                    self._profile, "native_tv_excluded_sources", None
+                ),
+            ):
+                return (TV_INPUT_BUNDLE_ID, True)
             if native_tv_is_active(
                 track_native_tv=True,
                 tv_configured=True,
@@ -591,8 +613,9 @@ class AppleTVMgmtCoordinator(DataUpdateCoordinator[dict]):
             # the ceiling and re-closing+re-stitching every 30s tick (audit + save
             # spam). Skipping the stitch opens a FRESH event instead, so each
             # native segment is bounded by the ceiling and the loop stops.
+            # v0.24.0 — TV_INPUT is TV-state-driven too: same rule.
             stitched = None
-            if effective != NATIVE_TV_BUNDLE_ID:
+            if effective not in _TV_OWNED_BUNDLES:
                 stitched = self._store.reopen_recent_event_if_match(
                     self._profile.id,
                     bundle_id=effective,
@@ -1052,7 +1075,12 @@ class AppleTVMgmtCoordinator(DataUpdateCoordinator[dict]):
         # open past the ceiling, then let the TV fast path own everything below
         # it. No new timer — this is the existing absolute-max guard applied to
         # the native bundle.
-        if open_event is not None and open_event.bundle_id == NATIVE_TV_BUNDLE_ID:
+        # v0.24.0 — a TV_INPUT event is owned by the TV entity in exactly the
+        # same way, and needs this exemption even more: the Apple TV sits
+        # push-quiet at `idle` for the whole session, so the Apple-TV branch
+        # below would hit CLOSE_RUNAWAY after 2.5 h and close back at pyatv's
+        # last push — erasing the session it exists to count.
+        if open_event is not None and open_event.bundle_id in _TV_OWNED_BUNDLES:
             native_age_s = max(0.0, (now - open_event.started_at).total_seconds())
             if native_age_s >= STALE_RUNAWAY_CEILING_S:
                 closed = self._store.close_open_event(self._profile.id, at=now)
@@ -1104,9 +1132,15 @@ class AppleTVMgmtCoordinator(DataUpdateCoordinator[dict]):
         tv_entity_id = getattr(self._profile, "tv_entity_id", None) or None
         tv_entity_configured = bool(tv_entity_id)
         tv_state: str | None = None
+        tv_state_age_s: float | None = None
         if tv_entity_configured:
             tv_st_obj = self.hass.states.get(tv_entity_id)
             tv_state = tv_st_obj.state if tv_st_obj is not None else None
+            # v0.24.0 — how long the TV has been in this state, so a ~11 s
+            # Samsung "off" blip is not mistaken for a power-off.
+            changed = getattr(tv_st_obj, "last_changed", None)
+            if isinstance(changed, datetime):
+                tv_state_age_s = max(0.0, (now - changed).total_seconds())
 
         action = decide_stale_action(
             apple_tv_state=apple_tv_state,
@@ -1116,6 +1150,7 @@ class AppleTVMgmtCoordinator(DataUpdateCoordinator[dict]):
             open_event_age_s=open_event_age_s,
             tv_entity_configured=tv_entity_configured,
             tv_state=tv_state,
+            tv_state_age_s=tv_state_age_s,
         )
 
         if action is StaleAction.NOOP:

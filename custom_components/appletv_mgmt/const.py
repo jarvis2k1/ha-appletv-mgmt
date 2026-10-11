@@ -160,6 +160,9 @@ APP_DISPLAY_NAMES: dict[str, str] = {
     "xbox.console": "Xbox",
     # v0.21.0 — native TV synthetic bundle_id (see categorize.NATIVE_TV_BUNDLE_ID).
     "tv.native": "Live TV",
+    # v0.24.0 — TV on a tracked device's input, no app reported (see
+    # categorize.TV_INPUT_BUNDLE_ID).
+    "tv.input": "Unreported app",
 }
 
 

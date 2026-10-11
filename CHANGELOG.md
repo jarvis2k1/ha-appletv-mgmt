@@ -8,6 +8,61 @@ The companion proxy addon is versioned independently — see [its changelog](htt
 
 ## [Unreleased]
 
+### Fixed (v0.24.0 — Apple TV games were not counted at all)
+
+Live 2026-10-11: the TV sat on **HDMI1 (the Apple TV) from 08:29 to 11:47** while
+the kid played games, and the integration booked **0 minutes** — the budget
+still read 29.8 of 30 min left at 11:47. Apple TV games publish no now-playing
+info, so pyatv reported `idle` with no `app_id` for the entire session, and the
+resolver reads "idle, no app" as the home screen. Twenty proactive pyatv reloads
+that morning all came back `idle`: not a frozen push channel, just a silent app.
+
+**The TV's input is now evidence the room is in use.** When the TV is `on` and its
+`source` is one of `native_tv_excluded_sources` (an input that belongs to a
+tracked device) but neither the Apple TV nor a secondary device claims the room,
+the time is booked to a new synthetic bundle **`tv.input`** ("Unreported app",
+group `other`). Precedence is Apple TV app → console → `tv.input` → Live TV, so a
+named app or a present Xbox still wins and nothing is double-counted. The rule
+also catches a console whose presence signal fails while the TV shows its input.
+
+- The Apple TV entity's own state is deliberately **not** consulted for this:
+  pyatv reloads flicker it through `unavailable`/`unknown`, which must not close
+  the session. A TV that reports no `source` fails closed.
+- `tv.input` events are TV-owned like `tv.native`: they bypass the pyatv
+  staleness gate, never stitch, and are exempt from the Apple-TV stale-session
+  path. That path would otherwise have hit the 2.5 h runaway ceiling at 11:00 and
+  closed the event back at pyatv's last push, erasing it; the ceiling now
+  segments it at `now` instead.
+- Requires `track_native_tv: true` (the excluded-source list is only trusted
+  once native-TV tracking is set up).
+- **Behaviour change:** the TV left on the Apple TV's home screen now counts.
+- **Anti-defeat (reassert Job 5).** Under ENFORCING, if the TV is back on and
+  showing a tracked input, the TV shutdown target is turned off again. Before,
+  the only re-kill for the Apple TV retried pyatv while it reported
+  playing/paused/buffering; a game reports `idle`, so a kid who powered
+  everything back on after enforcement could keep playing with only the voice
+  warning and parent push. Fires only when a TV shutdown target is configured.
+
+### Fixed (v0.24.0 — an 11-second Samsung "off" blip erased the last 20 minutes)
+
+Live 2026-10-10, 19:40–23:20: the Samsung reports `off` for ~11 s roughly every
+20 min while plainly on. When a coordinator tick landed inside a blip while the
+Apple TV was push-quiet (steady playback pushes rarely on tvOS 26), the
+stale-session check read "TV definitely off" and closed the open event back at
+pyatv's last push — 18–20 min lost each time, ~60 min that evening — and the
+staleness gate then refused to reopen until the next push. A TV `off` younger
+than `TV_OFF_DEBOUNCE_S` (60 s) is now treated as a blip and keeps the session
+open; a real power-off still closes it as before.
+
+### Tests
+
+`tests/test_replay_20261011.py` replays the recorder's own rows for the Apple TV,
+the Samsung and the Xbox tracker through the resolver, the sync and the
+stale-session check (30 s ticks, immediate re-resolve on state changes). Morning:
+**198.0 min** booked (was 0). Evening, at every tick phase: **212.6–213.0 min** of
+the movie (was 142–202 depending on where the ticks landed; the phase matching
+production reproduces its real 153 min). `tests/test_tv_input.py` pins each rule.
+
 ### Fixed (v0.23.3 — the README advertised the wrong minimum Home Assistant)
 
 Raised by the HACS reviewer when approving hacs/default#9134 (2026-09-02): the
