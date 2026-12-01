@@ -65,9 +65,9 @@ from .quiet import parse_windows, validate_windows_string
 from .schedule import (
     WEEKDAYS,
     effective_daily_budget,
-    effective_group_budgets,
     effective_quiet_windows_string,
     normalize_weekday_dict,
+    profile_group_budgets,
     normalize_weekday_group_dict,
     weekday_key,
 )
@@ -214,11 +214,8 @@ def _limits_payload(hass: HomeAssistant, bundle: dict[str, Any]) -> dict[str, An
         weekday_overrides=p.weekday_budgets_min or {},
         on=today_local,
     )
-    today_group_budgets = effective_group_budgets(
-        base_groups=p.group_budgets or {},
-        weekday_group_overrides=p.weekday_group_budgets_min or {},
-        on=today_local,
-    )
+    # v0.25.0 — empty under single_budget (one budget for everything)
+    today_group_budgets = profile_group_budgets(p, today_local)
     today_qw_raw = effective_quiet_windows_string(
         base_string=p.quiet_windows or "",
         weekday_overrides=p.weekday_quiet_windows or {},
@@ -266,6 +263,8 @@ def _limits_payload(hass: HomeAssistant, bundle: dict[str, Any]) -> dict[str, An
         # v0.21.0 — native TV watching ("Live TV") config, so read-modify-write
         # clients on GET /limits can round-trip the two new fields.
         "track_native_tv": bool(getattr(p, "track_native_tv", False)),
+        # v0.25.0 — one budget for everything (category caps ignored)
+        "single_budget": bool(getattr(p, "single_budget", False)),
         "native_tv_excluded_sources": list(
             getattr(p, "native_tv_excluded_sources", None) or []
         ),
@@ -487,6 +486,14 @@ LIMITS_PATCH_FIELDS: dict[str, dict[str, Any]] = {
             "Empty list detaches all secondaries."
         ),
     },
+    "single_budget": {
+        "type": "boolean",
+        "description": (
+            "v0.25.0 — one budget for everything. When true the per-category "
+            "caps are ignored (no category warnings or blocks, extensions lift "
+            "the daily budget only). The caps stay stored for switching back."
+        ),
+    },
     # v0.21.0 — native TV watching ("Live TV"). Book time the TV spends on with
     # a non-tracked source to the linear_tv group under the same room budget.
     "track_native_tv": {
@@ -575,6 +582,8 @@ def _validate_limits_patch(body: dict[str, Any]) -> dict[str, Any]:
         # v0.21.0 — native TV watching
         "track_native_tv",
         "native_tv_excluded_sources",
+        # v0.25.0 — one budget for everything
+        "single_budget",
     }
     unknown = set(body.keys()) - allowed
     if unknown:
@@ -733,7 +742,9 @@ def _validate_field(field_name: str, value: Any) -> Any:
     if field_name in ("warn_in_monitor_mode", "voice_on_mode_change",
                       "enable_adguard_block",
                       # v0.21.0 — native TV watching opt-in
-                      "track_native_tv"):
+                      "track_native_tv",
+                      # v0.25.0 — one budget for everything
+                      "single_budget"):
         return bool(value)
     if field_name in ("adult_mode_on_message", "mode_change_message"):
         if value is None:
@@ -964,6 +975,18 @@ class _Base(HomeAssistantView):
 
     def _err(self, code: str, message: str, status: int) -> web.Response:
         return web.json_response({"error": code, "message": message}, status=status)
+
+    def _forbid_unless_parent(self, request: web.Request) -> web.Response | None:
+        """v0.25.0 (SECURITY) — any logged-in HA user passes `requires_auth`,
+        including a child's account. Mutations that lift or override limits
+        are for parents only (admins, or system users such as the Supervisor
+        user the companion panel acts through). Returns a 403 or None."""
+        from .auth import user_is_parent
+        if user_is_parent(request.get("hass_user")):
+            return None
+        return self._err(
+            "forbidden", "only a Home Assistant administrator can change this", 403
+        )
 
 
 class HealthView(_Base):
@@ -1227,6 +1250,8 @@ class ProfileLimitsView(_Base):
     async def _handle_mutation(
         self, request: web.Request, profile_id: str
     ) -> web.Response:
+        if (denied := self._forbid_unless_parent(request)) is not None:
+            return denied
         bundle = _bundle_for(self._hass, profile_id)
         if bundle is None:
             return self._err("not_found", f"profile {profile_id!r}", 404)
@@ -1353,6 +1378,8 @@ class AdultModeView(_Base):
         | `until` >24h in the future             | 422 (parity with minutes cap) |
         | both absent                            | use profile.adult_mode_duration_min |
         """
+        if (denied := self._forbid_unless_parent(request)) is not None:
+            return denied
         bundle = _bundle_for(self._hass, profile_id)
         if bundle is None:
             return self._err("not_found", f"profile {profile_id!r}", 404)
@@ -1451,6 +1478,8 @@ class AdultModeView(_Base):
         )
 
     async def delete(self, request: web.Request, profile_id: str) -> web.Response:
+        if (denied := self._forbid_unless_parent(request)) is not None:
+            return denied
         bundle = _bundle_for(self._hass, profile_id)
         if bundle is None:
             return self._err("not_found", f"profile {profile_id!r}", 404)
@@ -1475,6 +1504,8 @@ class ExtensionView(_Base):
     name = f"api:{DOMAIN}:extension"
 
     async def post(self, request: web.Request, profile_id: str) -> web.Response:
+        if (denied := self._forbid_unless_parent(request)) is not None:
+            return denied
         bundle = _bundle_for(self._hass, profile_id)
         if bundle is None:
             return self._err("not_found", f"profile {profile_id!r}", 404)
@@ -1622,6 +1653,8 @@ class RequestDecideView(_Base):
     name = f"api:{DOMAIN}:request_decide"
 
     async def post(self, request: web.Request, request_id: str) -> web.Response:
+        if (denied := self._forbid_unless_parent(request)) is not None:
+            return denied
         try:
             body = await request.json() if request.body_exists else {}
         except ValueError:

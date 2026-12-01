@@ -37,6 +37,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .audit import record_admin_action
 from .const import DOMAIN
+from .auth import async_require_parent_for_entity
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -109,6 +110,7 @@ class ModeSelect(SelectEntity):
         return getattr(self._profile, "mode", "enforced")
 
     async def async_select_option(self, option: str) -> None:
+        await async_require_parent_for_entity(self)  # v0.25.0 — parents only
         if option not in MODE_OPTIONS:
             # Defensive — HA already validates against _attr_options, but
             # never trust caller input.

@@ -74,9 +74,9 @@ from .storage import GroupSegment
 from .schedule import (
     day_start,
     effective_daily_budget,
-    effective_group_budgets,
     effective_quiet_windows_string,
     logical_date,
+    profile_group_budgets,
     weekday_key,
 )
 from .storage import AppleTVMgmtStore, Profile, UsageEvent
@@ -1481,11 +1481,8 @@ class AppleTVMgmtCoordinator(DataUpdateCoordinator[dict]):
             weekday_overrides=self._profile.weekday_budgets_min or {},
             on=local_today,
         )
-        today_group_budgets = effective_group_budgets(
-            base_groups=self._profile.group_budgets or {},
-            weekday_group_overrides=self._profile.weekday_group_budgets_min or {},
-            on=local_today,
-        )
+        # v0.25.0 — empty under single_budget (one budget for everything)
+        today_group_budgets = profile_group_budgets(self._profile, local_today)
         today_quiet_windows_string = effective_quiet_windows_string(
             base_string=self._profile.quiet_windows or "",
             weekday_overrides=self._profile.weekday_quiet_windows or {},

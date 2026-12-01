@@ -277,6 +277,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             "warn_in_monitor_mode",
             "voice_on_mode_change",
             "track_native_tv",
+            # v0.25.0 — one budget for everything (PATCH-only, not in options)
+            "single_budget",
         ):
             val = getattr(existing, attr, None)
             if isinstance(val, bool):
@@ -571,7 +573,12 @@ def _register_services(hass: HomeAssistant) -> None:
                 return bundle
         return None
 
+    # v0.25.0 (SECURITY) — every service here lifts or overrides a child's
+    # limits, so only parents (admins / system users / automations) may call it.
+    from .auth import async_require_parent
+
     async def _force_block(call: ServiceCall) -> None:
+        await async_require_parent(hass, call.context)
         bundle = _bundle_for(call.data["profile_id"])
         if not bundle:
             _LOGGER.warning("force_block: profile %s not found", call.data["profile_id"])
@@ -579,6 +586,7 @@ def _register_services(hass: HomeAssistant) -> None:
         await bundle["enforcer"].force_block()
 
     async def _grant_extension(call: ServiceCall) -> None:
+        await async_require_parent(hass, call.context)
         bundle = _bundle_for(call.data["profile_id"])
         if not bundle:
             _LOGGER.warning("grant_extension: profile %s not found", call.data["profile_id"])
@@ -612,6 +620,7 @@ def _register_services(hass: HomeAssistant) -> None:
         await bundle["coordinator"].async_request_refresh()
 
     async def _reset_usage(call: ServiceCall) -> None:
+        await async_require_parent(hass, call.context)
         bundle = _bundle_for(call.data["profile_id"])
         if not bundle:
             return

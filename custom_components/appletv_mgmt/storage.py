@@ -291,6 +291,11 @@ class Profile:
     # coordinator._resolve_room_activity). Ships disabled — an install that
     # never flips it behaves bit-identically to pre-v0.21.0.
     track_native_tv: bool = False
+    # v0.25.0 — ONE budget for everything. When True the per-category caps
+    # (group_budgets + weekday_group_budgets_min) are ignored everywhere: no
+    # category warnings, no category enforcement, and extensions only lift
+    # the daily pool. The caps stay stored, so switching back restores them.
+    single_budget: bool = False
     # Sources that are NOT native TV (a tracked device owns that input).
     # Defaults to the owner's tracked inputs (Apple TV=HDMI1, Xbox=HDMI2/DVI).
     # A TV whose current `source` attribute is in this list is never booked as

@@ -2,40 +2,41 @@
 
 [![HACS Default](https://img.shields.io/badge/HACS-Default-41BDF5.svg)](https://github.com/hacs/integration) [![Home Assistant](https://img.shields.io/badge/Home%20Assistant-2026.3%2B-blue.svg)](https://www.home-assistant.io/) [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-> A Home Assistant custom integration for **kids' screen-time on the living-room TV**. It tracks usage per app, enforces a daily (and per-category) time budget by putting the Apple TV to sleep and turning the TV off, speaks a friendly heads-up before time runs out, and exposes services + a REST API + an optional admin panel for parental-control automations. A **game console** (e.g. Xbox, via presence + a router internet switch) can share the same room budget. **AdGuard Home is an optional extra DNS-block layer — not required.**
+**Kids' screen-time control for the living room — Apple TV, Xbox and the TV itself — built on Home Assistant.**
+
+You set one daily budget ("30 minutes of screen, whatever it is"). The integration counts every minute on the **Apple TV** (per app, including games that report nothing), on the **Xbox**, and on the **TV's own tuner or apps**. A voice warns before time runs out, and when it is up the Apple TV goes to sleep and the TV switches off — and switches off again if someone turns it back on. Kids can ask for more time; a parent approves it from the phone or the admin panel.
 
 ![The companion admin panel — one screen to see usage, grant time, approve requests, and drive the TV](docs/images/panel-dashboard.png)
 
-*Above: the optional [companion admin panel](https://github.com/jarvis2k1/ha-appletv-mgmt-panel) (a separate add-on). The integration itself is headless — it works through sensors, services, and a REST API — but the panel is the friendliest way to run day-to-day parent controls.*
+## What it does
 
-```
-┌────────────────┐    state changes    ┌────────────────┐   X-API-Key  ┌────────────────┐    HTTP   ┌────────────────┐
-│  media_player  │ ──────────────────▶ │ appletv_mgmt   │ ──────────▶  │  appletv-      │ ──────▶   │  AdGuard Home  │
-│  (Apple TV)    │      app_id, etc.   │ (HA integ'n)   │              │  adguard-proxy │           │  (addon)       │
-└────────────────┘                     └───────┬────────┘              └────────────────┘           └────────────────┘
-                                               │ media_player.turn_off
-                                               ▼
-                                          Apple TV sleeps
-                                          (+ HDMI-CEC TV off)
-```
+| | |
+|---|---|
+| **Counts all screen time** | Apple TV per app (Netflix, YouTube, Disney+, games…), Xbox via your router, and live TV / TV apps via the TV's input. One room, one clock — two devices on at once are never double-counted. |
+| **One budget — or per category** | A daily budget, per-weekday overrides, bedtime/school quiet windows. Optionally separate caps for movies, shows, gaming, live TV; or tick **One budget for everything**. The household day can end at e.g. 05:00 instead of midnight. |
+| **Enforces it** | Warnings and a countdown spoken on your speaker, then Apple TV sleep + TV off. Turning it back on gets it switched off again, with a friendly then a stern voice and a push to the parent. Optional AdGuard DNS block. |
+| **Parents decide** | "5 more minutes" requests with approve/deny on the parent's phone, `+15/+30/+60` buttons, adult mode for grown-up movie nights. Only parents (HA administrators, or people on the panel's allow-list) can change anything — a child's own Home Assistant login cannot. |
+| **Shows what happened** | Today by app and category, history, activity log, in a sidebar admin panel; plus sensors, services and a REST API for your own automations. |
 
-**Status:** Actively used on a live family install. Shipped and working today: per-app usage attribution, a daily budget **plus per-category (movies / tv_shows / gaming / other) sub-budgets**, weekday schedules, quiet windows (bedtime/school), enforcement by Apple-TV-sleep + TV-off (AdGuard DNS-block optional), warn/countdown **voice announcements**, a **parent approval flow** for "5 more minutes" requests, adult-mode override, a **REST API**, a sidebar **admin panel** (companion addon), **multi-device** support (a second Apple TV, or an Xbox sharing the room budget), and self-healing for the tvOS 26 pyatv push-death bug. See the [CHANGELOG](CHANGELOG.md) for the full history and [SPEC.md](SPEC.md) for the behavioral contract.
+## Install in three steps
+
+1. **Integration:** HACS → search **Apple TV Mgmt** → Download → restart Home Assistant → Settings → Devices & Services → Add integration → Apple TV Mgmt. You need the built-in Apple TV integration set up first.
+2. **Admin panel (recommended):** [![Add the add-on repository](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fjarvis2k1%2Fha-appletv-mgmt-panel) → install **Apple TV Mgmt Panel** → add your parent user ids to its allow-list.
+3. **Optional extras:** the Xbox (a router presence tracker + internet switch, e.g. FRITZ!Box), your TV's media player for live-TV tracking and TV-off, a speaker for the voice. On tvOS 26 also install the [pyatv tvOS 26 patch](https://github.com/jarvis2k1/ha-pyatv-tvos26-patch).
+
+Details for each step are in [Install](#install) below. Requires **Home Assistant 2026.3 or newer**.
+
+**Status:** in daily use on a family install since spring 2026. See the [CHANGELOG](CHANGELOG.md) for every change and [SPEC.md](SPEC.md) for the behavioural contract.
 
 ---
 
 ## Why this exists
 
-The Apple TV has no native per-app screen-time controls that you can drive from Home Assistant. The available options are coarse (cut the smart plug power), invasive (yank the HDMI), or out-of-band (Apple Screen Time on the Apple ID, which only works if every kid uses the device while signed into their own Apple ID and Family Sharing).
+The Apple TV has no per-app screen-time controls you can drive from Home Assistant, and Apple Screen Time only works if every child uses their own Apple ID on the shared box. Consoles and the TV's own tuner have nothing at all. So this integration watches the devices Home Assistant already knows about and enforces one household budget across all of them:
 
-This integration:
-
-1. **Listens** to the Apple TV's media_player entity that the built-in `apple_tv` integration already produces. Every state change is attributed to a bundle id (`com.google.ios.youtube`, etc.). The usage log is append-only and aggregated by local-day window — events spanning midnight are correctly clipped.
-
-2. **Enforces** by flipping the Apple TV's client in AdGuard Home to "all services blocked", then sending `media_player.turn_off` (which sleeps the Apple TV and triggers HDMI-CEC TV-off where supported). When the kid wakes the device, AdGuard still returns `NXDOMAIN` for everything → apps show "no connection".
-
-3. **Self-resets** at local midnight. Extensions added via `appletv_mgmt.grant_extension` are scoped to today only.
-
-For the full behavioral spec see [SPEC.md](SPEC.md).
+1. **Listens** to the Apple TV's `media_player` (from the built-in `apple_tv` integration) and attributes every minute to an app. When the TV shows the Apple TV's input but no app is reported — typically a game — the time still counts. An Xbox counts while it is on the network; the TV's own tuner/apps count as Live TV.
+2. **Enforces** by sleeping the Apple TV and turning the TV off (and the Xbox's internet off via the router switch), with an optional AdGuard Home DNS block on top.
+3. **Resets** once a day at the hour you choose. Extra time granted today stays today.
 
 ---
 
@@ -324,6 +325,8 @@ The integration ships with four app groups — **Movies**, **TV Shows**, **Gamin
 
 **Configure:** Settings → Devices & Services → Apple TV Mgmt → Configure → set minutes per group. `0` = unlimited for that group.
 
+**Or: one budget for everything** *(0.25.0)*. If your rule is "30 minutes of screen, whatever it is", tick **One budget for everything** in the panel (Limits → Per-group budgets) or `PATCH /limits {"single_budget": true}`. The category caps are then ignored: only the daily budget counts, there are no category warnings, and extra time always goes to the daily budget. The caps stay stored, so unticking brings them back. Time is still reported per category.
+
 **How apps land in a group:**
 
 1. A **curated mapping** for the top ~30 Apple TV apps (Disney+, Netflix, Prime, YouTube, Twitch, ARD/ZDF Mediathek, Plex, Jellyfin, Apple Arcade, …) — authoritative.
@@ -331,6 +334,10 @@ The integration ships with four app groups — **Movies**, **TV Shows**, **Gamin
 3. If iTunes returns nothing, the app lands in **Other**.
 
 Per-group sensors `sensor.<profile>_<group>_time_used_today` + `..._time_remaining_today` are created but **disabled by default** — enable from the entity registry for the groups you want on the dashboard.
+
+## Who can change what *(0.25.0)*
+
+Only **parents** can change anything: Home Assistant **administrators**, Home Assistant's own system users (the companion panel acts through the Supervisor user), and **automations**. A child with their own Home Assistant login can see their time and **ask for more** (`POST /request_extension`), but cannot pause enforcement, switch on adult mode, grant or approve extra time, reset the day or change the limits — through the dashboard, Assist, a service call or the REST API. If a co-parent should be able to change settings, either make their Home Assistant user an administrator, or add their user id to the companion panel's allow-list (the panel decides for itself who may open it, and acts through the Supervisor user).
 
 ## Adult mode — the parent override *(0.6.0)*
 

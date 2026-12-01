@@ -8,6 +8,43 @@ The companion proxy addon is versioned independently — see [its changelog](htt
 
 ## [Unreleased]
 
+### Security (v0.25.0 — a child's Home Assistant login could lift every limit)
+
+Home Assistant lets every logged-in user call every service and toggle every
+entity, and `requires_auth` on the REST API admits any logged-in user. A child
+with their own HA account (a family-dashboard tablet, the Companion app,
+Assist) could pause enforcement (`select.<profile>_mode`), switch on adult
+mode, call `grant_extension` for +240 min as often as they liked,
+`reset_usage`, rewrite the limits, or approve their own extension request.
+
+Now only **parents** may change anything: administrators, system-generated
+users (the Supervisor user the companion panel acts through, Home Assistant
+Cloud) and calls with no user at all (automations). Everyone else gets
+`Unauthorized` from services and entity actions, and `403 forbidden` from the
+REST API. Asking for more time (`POST /request_extension`) and every read stay
+open — a child requesting minutes is the point of that endpoint.
+
+Covered: the three services, the three switches, the mode select, and
+`POST/PATCH /limits`, `POST/DELETE /adult_mode`, `POST /extension`,
+`POST /requests/{id}/decide`. `tests/test_parent_guard.py` checks the rule and,
+at source level, that EVERY mutating REST method, service handler and entity
+action calls the guard — so a new one cannot silently skip it.
+
+**Upgrade note:** a co-parent who is not an HA administrator can no longer
+change settings; make their user an administrator.
+
+### Added (v0.25.0 — one budget for everything)
+
+`single_budget` (PATCH `/limits`, panel ≥ 0.14.0 checkbox). When true the
+per-category caps — base and per-weekday — are ignored everywhere: no category
+warnings or blocks, and extensions lift only the daily pool instead of being
+tagged to a guessed category. The caps stay stored for switching back. Survives
+restarts (added to the bool overlay list).
+
+Live 2026-11-29: a game booked to "Other" hit that category's 60-min cap and the
+kid heard "Noch 5 Minuten Bildschirmzeit" with 1h33m of the day left, while the
+parent's +150 min had gone to the Movies cap.
+
 ### Fixed (v0.24.0 — Apple TV games were not counted at all)
 
 Live 2026-10-11: the TV sat on **HDMI1 (the Apple TV) from 08:29 to 11:47** while

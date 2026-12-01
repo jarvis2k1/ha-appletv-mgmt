@@ -138,6 +138,20 @@ def register_action_handler(hass: HomeAssistant) -> callable:
         if not action.startswith(NOTIFY_ACTION_PREFIX):
             return  # not ours
 
+        # v0.25.0 (SECURITY) — the Companion app fires this event with the
+        # tapping device's HA user on the context. A child's own Companion app
+        # can fire it too (it only needs the action string), so only a parent
+        # may approve or deny. No user on the context = automation/system.
+        from .auth import async_user_id_is_parent
+        user_id = getattr(getattr(event, "context", None), "user_id", None)
+        if not await async_user_id_is_parent(hass, user_id):
+            _LOGGER.warning(
+                "Ignoring %s from non-parent HA user %s — only an "
+                "administrator may decide extension requests",
+                action, user_id,
+            )
+            return
+
         rest = action[len(NOTIFY_ACTION_PREFIX) :]
         # rest is like "APPROVE_FULL_<req_id>" or "DENY_<req_id>".
         # Bundle ids never contain spaces but request ids might contain '_'

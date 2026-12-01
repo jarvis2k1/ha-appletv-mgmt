@@ -28,6 +28,7 @@ from datetime import timedelta
 from homeassistant.util import dt as dt_util
 
 from .audit import record_admin_action
+from .auth import async_require_parent_for_entity
 from .const import (
     CONF_ENFORCEMENT_ENABLED,
     DEFAULT_ENFORCEMENT_ENABLED,
@@ -132,6 +133,7 @@ class TvShutdownEnabledSwitch(SwitchEntity):
         }
 
     async def async_turn_on(self, **kwargs: Any) -> None:
+        await async_require_parent_for_entity(self)  # v0.25.0 — parents only
         # Restore from memory if available; else log + snap back to off.
         target = self._profile.tv_entity_id
         if not target:
@@ -148,6 +150,7 @@ class TvShutdownEnabledSwitch(SwitchEntity):
         await self._set_target(target)
 
     async def async_turn_off(self, **kwargs: Any) -> None:
+        await async_require_parent_for_entity(self)  # v0.25.0 — parents only
         await self._set_target(None)
 
     async def _set_target(self, new_target: str | None) -> None:
@@ -226,6 +229,7 @@ class AdultModeSwitch(SwitchEntity):
         }
 
     async def async_turn_on(self, **kwargs) -> None:
+        await async_require_parent_for_entity(self)  # v0.25.0 — parents only
         duration = max(1, int(self._profile.adult_mode_duration_min))
         until = dt_util.utcnow() + timedelta(minutes=duration)
         self._store.set_adult_mode_until(self._profile.id, until)
@@ -250,6 +254,7 @@ class AdultModeSwitch(SwitchEntity):
         self.async_write_ha_state()
 
     async def async_turn_off(self, **kwargs) -> None:
+        await async_require_parent_for_entity(self)  # v0.25.0 — parents only
         self._store.set_adult_mode_until(self._profile.id, None)
         await self._store.async_save()
         # v0.15.6 — audit row on switch-driven adult_mode_off too.
@@ -323,9 +328,11 @@ class EnforcementEnabledSwitch(SwitchEntity):
         return getattr(self._profile, "mode", "enforced") == "enforced"
 
     async def async_turn_on(self, **kwargs: Any) -> None:
+        await async_require_parent_for_entity(self)  # v0.25.0 — parents only
         await self._set_mode("enforced")
 
     async def async_turn_off(self, **kwargs: Any) -> None:
+        await async_require_parent_for_entity(self)  # v0.25.0 — parents only
         # Per docstring: OFF means monitor_only via legacy switch.
         # A user who actually wants "paused" must use the select entity.
         # However, if mode is already "paused", don't trample it back

@@ -104,6 +104,21 @@ def effective_daily_budget(
     return max(0, v)
 
 
+def profile_group_budgets(profile: object, on: date | datetime) -> dict[str, int]:
+    """v0.25.0 — the per-category caps that apply to `profile` on `on`.
+
+    Empty when the profile runs on ONE budget (`single_budget`), so every
+    caller that enforces, warns about or reports category caps sees none.
+    """
+    if getattr(profile, "single_budget", False):
+        return {}
+    return effective_group_budgets(
+        base_groups=getattr(profile, "group_budgets", None) or {},
+        weekday_group_overrides=getattr(profile, "weekday_group_budgets_min", None) or {},
+        on=on,
+    )
+
+
 def effective_group_budgets(
     *,
     base_groups: Mapping[str, int],

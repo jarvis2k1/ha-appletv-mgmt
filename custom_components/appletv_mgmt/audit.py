@@ -544,6 +544,9 @@ def resolve_extension_target_group(
     if not bundle:
         return None
     coord = bundle.get("coordinator")
+    # v0.25.0 — one budget: there is no category to lift, the daily pool is it.
+    if getattr(getattr(coord, "_profile", None), "single_budget", False):
+        return None
     enforcer = getattr(coord, "_enforcer", None)
     reason = getattr(enforcer, "enforce_reason", None)
     if reason and reason.startswith("group:"):
