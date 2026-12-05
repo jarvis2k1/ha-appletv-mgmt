@@ -104,6 +104,17 @@ def effective_daily_budget(
     return max(0, v)
 
 
+def pause_has_expired(*, paused_since: datetime | None, day_start_utc: datetime) -> bool:
+    """v0.26.0 — a pause never outlives the household day it was set in.
+
+    True when the room should go back to enforcing: the pause was set before
+    the current logical day began (i.e. a day rollover has passed since), or we
+    cannot tell when it was set (no audit row, e.g. pruned after 90 days) — an
+    unknown pause fails toward enforcement, not toward an open-ended free pass.
+    """
+    return paused_since is None or paused_since < day_start_utc
+
+
 def profile_group_budgets(profile: object, on: date | datetime) -> dict[str, int]:
     """v0.25.0 — the per-category caps that apply to `profile` on `on`.
 

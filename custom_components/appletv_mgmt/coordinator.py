@@ -76,6 +76,7 @@ from .schedule import (
     effective_daily_budget,
     effective_quiet_windows_string,
     logical_date,
+    pause_has_expired,
     profile_group_budgets,
     weekday_key,
 )
@@ -1402,8 +1403,71 @@ class AppleTVMgmtCoordinator(DataUpdateCoordinator[dict]):
 
     # ----- coordinator tick -----
 
+    async def _end_pause_after_rollover(self, now: datetime) -> None:
+        """v0.26.0 — "paused" lasts at most until the next day rollover.
+
+        Live: the room sat paused 23→29 Nov and again 30 Nov→5 Dec. Usage was
+        counted the whole time but nothing was enforced, which looked exactly
+        like "not tracked". A parent pausing for a movie night means tonight,
+        not this week — so once the household day has rolled over (05:00 with
+        rollover 5), a pause set before that goes back to "enforced".
+
+        Checked every tick rather than only at the rollover minute, so a Home
+        Assistant restart across 05:00 cannot skip it. When the pause started
+        is read from the audit log — every mode change (panel, select entity,
+        legacy switch, REST) writes a `mode_changed` row — so no new stored
+        state is needed. `monitor_only` is a deliberate calibration mode and is
+        left alone.
+        """
+        if getattr(self._profile, "mode", "enforced") != "paused":
+            return
+        rollover = int(getattr(self._profile, "day_rollover_hour", 0) or 0)
+        start_utc = dt_util.as_utc(day_start(dt_util.as_local(now), rollover))
+        # The NEWEST mode change says when this pause began. If that row does
+        # not end in "paused", the pause is newer than its own row (every path
+        # awaits a store save between setting the mode and writing the audit
+        # row) — it was set moments ago, so leave it alone.
+        paused_since = None
+        for entry in self._store.actions_for_profile(self._profile.id, limit=100_000):
+            if entry.action != "mode_changed":
+                continue
+            if not str(entry.detail or "").rstrip().endswith("paused"):
+                return
+            paused_since = entry.at
+            break
+        if not pause_has_expired(paused_since=paused_since, day_start_utc=start_utc):
+            return
+        stored = self._store.get_profile(self._profile.id)
+        if stored is not None:
+            stored.mode = "enforced"
+            stored.enforcement_enabled = True
+            self._store.upsert_profile(stored)
+        self._profile.mode = "enforced"
+        self._profile.enforcement_enabled = True
+        await self._store.async_save()
+        _LOGGER.warning(
+            "Pause on %s ended automatically: it was set %s, before today's "
+            "day start %s — back to enforced",
+            self._profile.id,
+            paused_since.isoformat() if paused_since else "at an unknown time",
+            start_utc.isoformat(),
+        )
+        try:
+            from .audit import record_admin_action
+            record_admin_action(
+                self.hass,
+                profile_id=self._profile.id,
+                action="mode_changed",
+                detail="paused → enforced (pause ends at the day rollover)",
+                actor="system",
+            )
+        except Exception:  # noqa: BLE001 — audit must never crash the tick
+            _LOGGER.debug("auto-resume audit row failed (non-fatal)")
+
     async def _async_update_data(self) -> dict:
         now = dt_util.utcnow()
+        # v0.26.0 — a pause never outlives the household day it was set in.
+        await self._end_pause_after_rollover(now)
         # v0.17.1 — close stuck open sessions FIRST so the rest of the
         # tick computes against accurate usage. Catches pyatv silent
         # disconnect: HA's entity stays at the last cached "playing"

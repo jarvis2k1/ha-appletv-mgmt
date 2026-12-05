@@ -8,6 +8,26 @@ The companion proxy addon is versioned independently — see [its changelog](htt
 
 ## [Unreleased]
 
+### Changed (v0.26.0 — a pause ends at the next day rollover)
+
+Live: the room was paused 23→29 Nov and again 30 Nov 20:54 → 5 Dec 09:01. Usage
+was counted the whole time but nothing was enforced, which looked exactly like
+"not tracked" — a game on 5 Dec was booked, warned and blocked within minutes
+of the pause being lifted by hand.
+
+"Paused" now lasts at most until the next day rollover (`day_rollover_hour`,
+05:00 here). On the first tick after that, a pause set before the current
+household day began switches back to "enforced", with a `mode_changed` audit
+row `paused → enforced (pause ends at the day rollover)` by `system`.
+
+- Checked every tick, not only at the rollover minute, so an HA restart across
+  05:00 cannot skip it.
+- When the pause began is read from the audit log's newest `mode_changed` row
+  (all four mode-change paths write one). If that row is not the pause itself,
+  the pause is newer than its row and is left alone. A pause of unknown age
+  (no row, e.g. pruned) fails toward enforcement.
+- `monitor_only` is a deliberate calibration mode and is not touched.
+
 ### Security (v0.25.0 — a child's Home Assistant login could lift every limit)
 
 Home Assistant lets every logged-in user call every service and toggle every

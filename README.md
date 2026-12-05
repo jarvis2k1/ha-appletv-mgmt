@@ -16,6 +16,7 @@ You set one daily budget ("30 minutes of screen, whatever it is"). The integrati
 | **One budget — or per category** | A daily budget, per-weekday overrides, bedtime/school quiet windows. Optionally separate caps for movies, shows, gaming, live TV; or tick **One budget for everything**. The household day can end at e.g. 05:00 instead of midnight. |
 | **Enforces it** | Warnings and a countdown spoken on your speaker, then Apple TV sleep + TV off. Turning it back on gets it switched off again, with a friendly then a stern voice and a push to the parent. Optional AdGuard DNS block. |
 | **Parents decide** | "5 more minutes" requests with approve/deny on the parent's phone, `+15/+30/+60` buttons, adult mode for grown-up movie nights. Only parents (HA administrators, or people on the panel's allow-list) can change anything — a child's own Home Assistant login cannot. |
+| **Pause is for tonight only** | Pausing the system (mode *Paused*) lasts until the next day rollover (05:00 by default); after that it switches back to *Active* on its own, so a forgotten pause can't leave the kids unlimited for days. |
 | **Shows what happened** | Today by app and category, history, activity log, in a sidebar admin panel; plus sensors, services and a REST API for your own automations. |
 
 ## Install in three steps
