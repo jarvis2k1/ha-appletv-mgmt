@@ -221,6 +221,7 @@ class _Coord:
     _resolve_room_activity = coord_mod.AppleTVMgmtCoordinator._resolve_room_activity
     _effective_bundle_id = coord_mod.AppleTVMgmtCoordinator._effective_bundle_id
     _extract_activity_signal = coord_mod.AppleTVMgmtCoordinator._extract_activity_signal
+    _tv_definitely_off = coord_mod.AppleTVMgmtCoordinator._tv_definitely_off
     _entity_is_stale = coord_mod.AppleTVMgmtCoordinator._entity_is_stale
     _secondary_entity_ids = coord_mod.AppleTVMgmtCoordinator._secondary_entity_ids
     # v0.21.0 — native-TV helpers the resolver / seed / resubscribe now call.

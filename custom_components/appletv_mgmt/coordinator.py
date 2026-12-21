@@ -344,6 +344,21 @@ class AppleTVMgmtCoordinator(DataUpdateCoordinator[dict]):
             watched.append(native_tv)
         return watched
 
+    def _tv_definitely_off(self) -> bool:
+        """v0.27.0 — the configured TV reports off/standby.
+
+        An Xbox on the network while the TV is off is not being played: it
+        wakes for updates (live: ~7 min almost every night, 03:00-05:40, all
+        booked as gaming — up to a quarter of a 30-min day). Unknown or
+        unavailable TV states do not count as off, so a broken TV entity never
+        hides real play.
+        """
+        tv_eid = getattr(self._profile, "tv_entity_id", None) or None
+        if not tv_eid:
+            return False
+        st = self.hass.states.get(tv_eid)
+        return st is not None and st.state in ("off", "standby")
+
     def _resolve_room_activity(
         self, now: datetime
     ) -> tuple[str | None, bool]:
@@ -387,6 +402,7 @@ class AppleTVMgmtCoordinator(DataUpdateCoordinator[dict]):
             if (
                 dev.get("device_kind") == DEVICE_KIND_XBOX_PRESENCE
                 and st.state == "home"
+                and not self._tv_definitely_off()
             ):
                 return (dev.get("bundle_id") or XBOX_CONSOLE_BUNDLE_ID, True)
         # v0.21.0 — native TV is the LOWEST-priority claimant (apple_tv >
@@ -1419,7 +1435,11 @@ class AppleTVMgmtCoordinator(DataUpdateCoordinator[dict]):
         state is needed. `monitor_only` is a deliberate calibration mode and is
         left alone.
         """
-        if getattr(self._profile, "mode", "enforced") != "paused":
+        # v0.27.0 — monitor_only too. Live 19-21 Dec: "paused" was switched to
+        # "monitor_only" and the room ran 41 h with nothing enforced, the exact
+        # loophole the v0.26.0 rule closed for "paused".
+        mode = getattr(self._profile, "mode", "enforced")
+        if mode not in ("paused", "monitor_only"):
             return
         rollover = int(getattr(self._profile, "day_rollover_hour", 0) or 0)
         start_utc = dt_util.as_utc(day_start(dt_util.as_local(now), rollover))
@@ -1431,7 +1451,7 @@ class AppleTVMgmtCoordinator(DataUpdateCoordinator[dict]):
         for entry in self._store.actions_for_profile(self._profile.id, limit=100_000):
             if entry.action != "mode_changed":
                 continue
-            if not str(entry.detail or "").rstrip().endswith("paused"):
+            if not str(entry.detail or "").rstrip().endswith(mode):
                 return
             paused_since = entry.at
             break
@@ -1446,9 +1466,9 @@ class AppleTVMgmtCoordinator(DataUpdateCoordinator[dict]):
         self._profile.enforcement_enabled = True
         await self._store.async_save()
         _LOGGER.warning(
-            "Pause on %s ended automatically: it was set %s, before today's "
+            "%s on %s ended automatically: it was set %s, before today's "
             "day start %s — back to enforced",
-            self._profile.id,
+            mode, self._profile.id,
             paused_since.isoformat() if paused_since else "at an unknown time",
             start_utc.isoformat(),
         )
@@ -1458,7 +1478,7 @@ class AppleTVMgmtCoordinator(DataUpdateCoordinator[dict]):
                 self.hass,
                 profile_id=self._profile.id,
                 action="mode_changed",
-                detail="paused → enforced (pause ends at the day rollover)",
+                detail=f"{mode} → enforced (ends at the day rollover)",
                 actor="system",
             )
         except Exception:  # noqa: BLE001 — audit must never crash the tick

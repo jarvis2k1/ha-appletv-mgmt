@@ -102,8 +102,23 @@ def test_other_rows_between_do_not_matter():
     assert p.mode == "enforced"
 
 
-def test_monitor_only_and_enforced_are_left_alone():
-    for mode in ("monitor_only", "enforced"):
+def test_enforced_is_left_alone():
+    for mode in ("enforced",):
         c, p = _coord(mode, [_row(NOW - timedelta(days=9), "enforced → paused")], now=NOW)
         asyncio.run(c._end_pause_after_rollover(NOW))
         assert p.mode == mode
+
+
+def test_monitor_only_set_yesterday_is_also_lifted():
+    """v0.27.0 — live 19-21 Dec: paused → monitor_only ran 41 h unenforced."""
+    rows = [_row(NOW - timedelta(days=2), "paused → monitor_only"),
+            _row(NOW - timedelta(days=2), "enforced → paused")]
+    c, p = _coord("monitor_only", rows, now=NOW)
+    asyncio.run(c._end_pause_after_rollover(NOW))
+    assert p.mode == "enforced"
+
+
+def test_monitor_only_set_today_holds():
+    c, p = _coord("monitor_only", [_row(NOW - timedelta(hours=1), "enforced → monitor_only")], now=NOW)
+    asyncio.run(c._end_pause_after_rollover(NOW))
+    assert p.mode == "monitor_only"

@@ -284,6 +284,7 @@ class _Coord:
     _resolve_room_activity = coord_mod.AppleTVMgmtCoordinator._resolve_room_activity
     _effective_bundle_id = coord_mod.AppleTVMgmtCoordinator._effective_bundle_id
     _extract_activity_signal = coord_mod.AppleTVMgmtCoordinator._extract_activity_signal
+    _tv_definitely_off = coord_mod.AppleTVMgmtCoordinator._tv_definitely_off
     _entity_is_stale = coord_mod.AppleTVMgmtCoordinator._entity_is_stale
     _secondary_entity_ids = coord_mod.AppleTVMgmtCoordinator._secondary_entity_ids
     _native_tv_entity_id = coord_mod.AppleTVMgmtCoordinator._native_tv_entity_id
@@ -363,10 +364,12 @@ def test_resolve_no_native_when_source_missing():
     p = _make_native_profile()
     states = {
         APPLE_TV: _state("off"),
-        SAMSUNG: _state("on", attrs={}),  # no source attribute → fail closed
+        SAMSUNG: _state("on", attrs={}),  # no source attribute
     }
     c = _Coord(p, states=states)
-    assert c._resolve_room_activity(NOW) == (None, False)
+    # Never Live TV without a source; since v0.27.0 the screen still counts,
+    # as an unreported app.
+    assert c._resolve_room_activity(NOW) == (cat_mod.TV_INPUT_BUNDLE_ID, True)
 
 
 def test_resolve_no_native_when_source_excluded():

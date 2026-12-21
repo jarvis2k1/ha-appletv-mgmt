@@ -42,7 +42,7 @@ def _call(**overrides):
 # ---------- inactive states ----------
 
 
-@pytest.mark.parametrize("state", ["off", "standby", "unavailable", "unknown", None])
+@pytest.mark.parametrize("state", ["off", "standby", None])
 def test_inactive_states_attribute_nothing_and_clear_last_known(state):
     r = _call(
         media_state=state,
@@ -53,6 +53,25 @@ def test_inactive_states_attribute_nothing_and_clear_last_known(state):
     assert r.bundle_id is None
     assert r.last_known_bundle_id is None
     assert r.last_known_seen_at is None
+
+
+@pytest.mark.parametrize("state", ["unavailable", "unknown"])
+def test_reconnect_blip_keeps_the_last_app_within_grace(state):
+    """v0.27.1 — a ~1 s pyatv reconnect must not split the session."""
+    seen = NOW - timedelta(minutes=1)
+    r = _call(media_state=state, app_id=None,
+              last_known_bundle_id="com.netflix.Netflix", last_known_seen_at=seen)
+    assert r.bundle_id == "com.netflix.Netflix"
+    assert r.last_known_seen_at == seen  # not refreshed
+
+
+@pytest.mark.parametrize("state", ["unavailable", "unknown"])
+def test_long_unavailable_stops_counting_after_grace(state):
+    r = _call(media_state=state, app_id=None,
+              last_known_bundle_id="com.netflix.Netflix",
+              last_known_seen_at=NOW - timedelta(minutes=30))
+    assert r.bundle_id is None
+    assert r.last_known_bundle_id is None
 
 
 # ---------- active + app_id reported ----------

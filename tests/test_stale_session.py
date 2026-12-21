@@ -823,7 +823,8 @@ def test_v0173_runaway_ceiling_force_closes_even_with_tv_on():
         started_at=started_at,
     )
     store.open_event_for.return_value = open_evt
-    last_updated = NOW - timedelta(minutes=10)  # stale enough to gate
+    # v0.27.1 — a runaway needs the mirror silent for the whole ceiling.
+    last_updated = NOW - timedelta(seconds=STALE_RUNAWAY_CEILING_S + 60)
     apple_tv = _make_state("playing", last_updated)
     samsung = _make_state("on", NOW - timedelta(hours=4))
     hass.states.get.side_effect = _hass_states_get_router(apple_tv, samsung)

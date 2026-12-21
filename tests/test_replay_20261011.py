@@ -129,9 +129,11 @@ def test_morning_apple_tv_game_on_hdmi1_is_booked():
     end was counted)."""
     booked = _replay(_local(11, 8, 20), _local(11, 11, 50))
     on_hdmi1 = (_local(11, 11, 47, 26) - _local(11, 8, 29, 25)).total_seconds() / 60
+    # v0.27.0 — the TV was on WITHOUT a source from 08:25:38; that counts too.
+    tv_on = (_local(11, 11, 47, 26) - _local(11, 8, 25, 38)).total_seconds() / 60
     assert booked.get(TV_INPUT, 0.0) >= on_hdmi1 - 3, booked
     # ...and never more than the TV was actually on that input.
-    assert booked.get(TV_INPUT, 0.0) <= on_hdmi1 + 0.5, booked
+    assert booked.get(TV_INPUT, 0.0) <= tv_on + 0.5, booked
     # The pyatv reload flicker must not have fragmented it into short pieces
     # that lose time, nor leaked into any other bucket.
     assert set(booked) <= {TV_INPUT, NATIVE}, booked

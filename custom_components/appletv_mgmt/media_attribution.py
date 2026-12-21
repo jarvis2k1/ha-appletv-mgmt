@@ -176,7 +176,11 @@ def tracked_input_is_active(
     if tv_state != "on":
         return False
     if not source:
-        return False
+        # v0.27.0 — the TV is on but does not say which input. Live: 87 min in
+        # 15 days, mostly after power-on, went uncounted. The screen is in use,
+        # so book it as an unreported app (it can never be mis-booked as Live
+        # TV: native_tv_is_active still fails closed without a source).
+        return True
     src = str(source).strip().casefold()
     excluded = {str(s).strip().casefold() for s in (excluded_sources or ())}
     return src in excluded
@@ -361,9 +365,13 @@ def decide_stale_action(
         return StaleAction.NOOP
 
     # Stale-in-ACTIVE. Apply liveness gate in priority order.
+    # v0.27.1 — a runaway is a FROZEN mirror: the event is old AND the entity
+    # has not updated for the whole ceiling. Event age alone closed a real
+    # 2.5 h+ movie whose pyatv pushes (and reconnects) kept arriving.
     if (
         open_event_age_s is not None
         and open_event_age_s >= STALE_RUNAWAY_CEILING_S
+        and apple_tv_last_updated_age_s >= STALE_RUNAWAY_CEILING_S
     ):
         return StaleAction.CLOSE_RUNAWAY
     if not tv_entity_configured:
@@ -735,7 +743,22 @@ def resolve_effective_bundle_id(
     and the caller's "last-known" memory (so a brief pyatv reconnect
     doesn't bounce the bundle id).
     """
-    # Off / unavailable / unreported → not in use.
+    # v0.27.1 — `unavailable`/`unknown` is what a pyatv reconnect looks like
+    # for about one second. Treated as "off", every reconnect closed the app,
+    # booked a 1-second "Unreported app" and reopened it (live: 260 activity
+    # rows in 15 days). Inside the idle grace window keep the last app; the
+    # memory is NOT refreshed, so a device that stays unavailable stops
+    # counting once the grace runs out. A real `off`/`standby` still closes.
+    if media_state in ("unavailable", "unknown"):
+        if last_known_bundle_id and last_known_seen_at is not None:
+            grace = timedelta(minutes=max(0, idle_grace_minutes))
+            if (now - last_known_seen_at) <= grace:
+                return AttributionResult(
+                    last_known_bundle_id, last_known_bundle_id, last_known_seen_at
+                )
+        return AttributionResult(None, None, None)
+
+    # Off / standby / unreported → not in use.
     if media_state in INACTIVE_MEDIA_STATES:
         return AttributionResult(None, None, None)
 

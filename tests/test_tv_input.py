@@ -65,9 +65,11 @@ def test_tracked_input_false_when_tv_not_on():
         assert _ti(st, "HDMI1") is False
 
 
-def test_tracked_input_fails_closed_without_source():
-    assert _ti("on", None) is False
-    assert _ti("on", "") is False
+def test_tv_on_without_source_still_counts():
+    """v0.27.0 — live: 87 min in 15 days of TV-on with no source went uncounted."""
+    assert _ti("on", None) is True
+    assert _ti("on", "") is True
+    assert _ti("off", None) is False
 
 
 def test_tracked_input_false_without_excluded_list():
@@ -159,9 +161,9 @@ def test_native_source_still_books_live_tv():
     assert _resolve(states) == (cat_mod.NATIVE_TV_BUNDLE_ID, True)
 
 
-def test_no_tv_input_when_source_missing():
+def test_tv_on_without_source_books_tv_input():
     states = {APPLE_TV: _state("idle"), SAMSUNG: _state("on", attrs={})}
-    assert _resolve(states) == (None, False)
+    assert _resolve(states) == (TV_INPUT, True)
 
 
 def test_no_tv_input_when_tv_off():
@@ -354,3 +356,25 @@ def test_input_watchdog_quiet_when_not_enforcing():
     e, hass, adguard, calls = _make_enforcer(p, states=_game_states())
     asyncio.run(e.reassert())
     assert calls == []
+
+
+# ---------------------------------------------------------------------------
+# v0.27.0 — an Xbox on the network with the TV off is not play
+# ---------------------------------------------------------------------------
+
+
+def test_xbox_night_wake_with_tv_off_is_not_booked():
+    """Live: ~7 min almost every night 03:00-05:40, TV off, booked as gaming."""
+    states = {
+        APPLE_TV: _state("off"),
+        XBOX_TRACKER: _state("home"),
+        SAMSUNG: _state("off"),
+    }
+    assert _resolve(states) == (None, False)
+
+
+def test_xbox_counts_when_tv_state_is_unknown():
+    """A broken TV entity must never hide real play."""
+    for tv in ("unavailable", "unknown"):
+        states = {APPLE_TV: _state("off"), XBOX_TRACKER: _state("home"), SAMSUNG: _state(tv)}
+        assert _resolve(states) == (XBOX_BUNDLE, True), tv

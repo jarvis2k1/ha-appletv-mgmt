@@ -8,6 +8,34 @@ The companion proxy addon is versioned independently — see [its changelog](htt
 
 ## [Unreleased]
 
+### Fixed (v0.27.1 — Apple TV reconnects no longer split sessions)
+
+Each pyatv reconnect shows the Apple TV as `unavailable`/`unknown` for about one
+second. That was treated like `off`: the app closed, one second was booked as
+"Unreported app", and the app opened again. Live: 260 activity rows in 15 days.
+Now a short `unavailable`/`unknown` keeps the last app for the idle grace time
+(5 min); the memory is not refreshed, so a device that stays unavailable stops
+counting. A real `off`/`standby` still closes at once.
+
+With the splits gone, the 2.5-hour runaway limit started to close real long
+movies (replay of 10 Oct: closed at 22:41, 11 min lost). The limit is for a
+frozen mirror, so it now also needs 2.5 hours without any update. Since v0.18.0
+the proactive reload repairs a frozen mirror on its own.
+
+### Fixed (v0.27.0 — three gaps found in a 15-day review of the live install)
+
+- **"Monitor only" also ends at the day rollover.** Live 19→21 Dec: the room was
+  switched paused → monitor_only and ran 41 h with nothing enforced — the
+  loophole v0.26.0 closed for "paused". Both modes now return to "enforced"
+  once the household day has rolled over.
+- **An Xbox on the network with the TV off no longer counts.** It wakes for
+  updates about 7 min almost every night (03:00–05:40); all of it was booked as
+  gaming, up to a quarter of a 30-min day. Unknown/unavailable TV states still
+  count, so a broken TV entity never hides real play.
+- **A TV that is on but reports no input now counts** as an unreported app.
+  Live: 87 min in 15 days, mostly right after power-on, went uncounted. It is
+  never booked as Live TV without a source.
+
 ### Changed (v0.26.0 — a pause ends at the next day rollover)
 
 Live: the room was paused 23→29 Nov and again 30 Nov 20:54 → 5 Dec 09:01. Usage

@@ -236,6 +236,7 @@ def test_no_tv_still_closes_via_runaway_ceiling():
             **_baseline(
                 tv_entity_configured=False,
                 tv_state=None,
+                apple_tv_last_updated_age_s=float(STALE_RUNAWAY_CEILING_S),
                 open_event_age_s=STALE_RUNAWAY_CEILING_S + 1,
             )
         )
@@ -321,6 +322,7 @@ def test_close_runaway_overrides_keep_open():
     assert (
         decide_stale_action(
             **_baseline(
+                apple_tv_last_updated_age_s=float(STALE_RUNAWAY_CEILING_S),
                 open_event_age_s=float(STALE_RUNAWAY_CEILING_S),
                 tv_state="on",
             )
@@ -334,6 +336,7 @@ def test_close_runaway_overrides_tv_unknown():
     assert (
         decide_stale_action(
             **_baseline(
+                apple_tv_last_updated_age_s=float(STALE_RUNAWAY_CEILING_S),
                 open_event_age_s=float(STALE_RUNAWAY_CEILING_S) + 100,
                 tv_state="unknown",
             )
@@ -364,6 +367,7 @@ def test_close_runaway_does_not_override_tv_off():
     assert (
         decide_stale_action(
             **_baseline(
+                apple_tv_last_updated_age_s=float(STALE_RUNAWAY_CEILING_S),
                 open_event_age_s=float(STALE_RUNAWAY_CEILING_S) + 1,
                 tv_state="off",
             )
@@ -421,6 +425,20 @@ def test_live_2026_06_09_session_at_15_12_under_count_caught():
     assert (
         decide_stale_action(
             **_baseline(apple_tv_last_updated_age_s=311.0, tv_state="on")
+        )
+        is StaleAction.KEEP_OPEN
+    )
+
+
+def test_long_movie_with_recent_updates_is_not_a_runaway():
+    """v0.27.1 — an old event whose mirror still updates is a long movie, not a
+    frozen mirror. Event age alone used to close it (live 10 Oct: 20:13→22:41)."""
+    assert (
+        decide_stale_action(
+            **_baseline(
+                apple_tv_last_updated_age_s=1200.0,
+                open_event_age_s=float(STALE_RUNAWAY_CEILING_S) + 3000,
+            )
         )
         is StaleAction.KEEP_OPEN
     )
